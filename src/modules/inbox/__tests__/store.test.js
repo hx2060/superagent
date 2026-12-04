@@ -447,3 +447,28 @@ test('种子任务 / 便签缺少 id 或 id 重复时生成唯一临时 id', () 
   assert.equal(noteIds.length, 1);
   assert.ok(noteIds[0].startsWith('note-'));
 });
+
+test('任务：validateTask 与新增共享校验且不写入 store', () => {
+  const store = createInboxStore({ idFactory: testIds() });
+  const validated = store.validateTask({
+    title: '  整理周报  ',
+    date: '2026-11-06',
+    start: '09:00',
+    duration: 60,
+    due: '2026-11-07',
+  });
+
+  assert.deepEqual(validated, {
+    title: '整理周报',
+    icon: DEFAULT_TASK_ICON,
+    date: '2026-11-06',
+    start: '09:00',
+    duration: 60,
+    due: '2026-11-07',
+  });
+  assert.equal(store.listTasks().length, 0);
+  assert.throws(
+    () => store.validateTask({ title: '矛盾任务', date: '2026-11-06', due: '2026-11-05' }),
+    (error) => error.code === 'INBOX_TASK_DUE_INVALID'
+  );
+});

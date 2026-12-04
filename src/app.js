@@ -47,6 +47,7 @@ import { createDailyTaskStore, mount as mountDailyTasks } from './modules/daily-
 import { createInboxStore, mount as mountInbox } from './modules/inbox/index.js';
 import { mount as mountWeekChart } from './modules/week-chart/index.js';
 import { createPoolStore, mount as mountAttentionSwitch } from './modules/attention-switch/index.js';
+import { createAiSchedulerService, mount as mountAiScheduler } from './modules/ai-scheduler/index.js';
 
 const VIEWS = new Set(['month', 'week', 'day']);
 const TASK_STATUS_COLORS = { todo: 'blue', partial: 'orange', done: 'teal' };
@@ -83,6 +84,7 @@ const restored = restoreState(seed, readSnapshot(storage));
 const inbox = createInboxStore({ tasks: restored.tasks, notes: restored.notes });
 const dailyTasks = createDailyTaskStore(restored.dailyTasks, { statuses: restored.dailyStatuses });
 const pool = createPoolStore(restored.pool);
+const aiScheduler = createAiSchedulerService({ inbox });
 let inboxView = null;
 let dailyTasksView = null;
 let weekChartView = null;
@@ -223,11 +225,35 @@ const poolApi = Object.freeze({
   },
 });
 
+// AI scheduler bridge: the external robot owns the language model and calls
+// setParser(); fuzzy text never leaves the page except through that parser.
+const aiApi = Object.freeze({
+  setParser(parser) {
+    return aiScheduler.setParser(parser);
+  },
+  clearParser() {
+    return aiScheduler.clearParser();
+  },
+  status() {
+    return aiScheduler.status();
+  },
+  preview(input) {
+    return aiScheduler.preview(input);
+  },
+  commit(preview) {
+    return aiScheduler.commit(preview);
+  },
+  validateTask(input) {
+    return aiScheduler.validateTask(input);
+  },
+});
+
 window.schedule = Object.freeze({
-  version: '0.9',
+  version: '0.10',
   tasks: tasksApi,
   dailyTasks: dailyTasksApi,
   pool: poolApi,
+  ai: aiApi,
 });
 
 function periodLabel() {
@@ -763,6 +789,7 @@ document.addEventListener('keydown', (event) => {
   // While the 蓄水池 panel is open the keyboard belongs to it (tabs, form,
   // Escape); calendar navigation stays paused.
   if (poolRoot && !poolRoot.hidden) return;
+  if (aiRoot && !aiRoot.hidden) return;
   if (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable="true"]')) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
 
@@ -804,6 +831,49 @@ if (poolRoot && poolToggle) {
     }
   }
 
-  poolToggle.addEventListener('click', () => setPoolOpen(poolRoot.hidden));
+  poolToggle.addEventListener('click', () => {
+    if (aiRoot && !aiRoot.hidden) {
+      aiRoot.hidden = true;
+      aiToggle?.setAttribute('aria-expanded', 'false');
+    }
+    setPoolOpen(poolRoot.hidden);
+  });
   poolRoot.addEventListener('attention-switch:close', () => setPoolOpen(false));
+}
+
+// AI scheduler bridge: like the pool, this is a page-level panel mounted once.
+// The robot registers a parser through window.schedule.ai; the module owns the
+// fuzzy-input form, editable preview and confirmation step.
+const aiRoot = document.querySelector('[data-module-root="ai-scheduler"]');
+const aiToggle = document.querySelector('[data-ai-toggle]');
+
+if (aiRoot && aiToggle) {
+  mountAiScheduler({
+    root: aiRoot,
+    state: { view: state.view, anchor: new Date(state.anchor) },
+    data: {},
+    services: { aiScheduler },
+  });
+
+  function setAiOpen(open) {
+    if (open && poolRoot && !poolRoot.hidden) {
+      poolRoot.hidden = true;
+      poolToggle?.setAttribute('aria-expanded', 'false');
+    }
+    aiRoot.hidden = !open;
+    aiToggle.setAttribute('aria-expanded', String(open));
+    if (open) aiRoot.dispatchEvent(new CustomEvent('ai-scheduler:opened'));
+    else aiToggle.focus();
+  }
+
+  aiToggle.addEventListener('click', () => setAiOpen(aiRoot.hidden));
+  aiRoot.addEventListener('ai-scheduler:close', () => setAiOpen(false));
+  aiRoot.addEventListener('ai-scheduler:open-date', (event) => {
+    const date = parseDateKey(event.detail?.date);
+    if (!date) return;
+    state.anchor = date;
+    state.view = 'day';
+    setAiOpen(false);
+    render();
+  });
 }

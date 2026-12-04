@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./src/modules/inbox/styles.css" />
     <link rel="stylesheet" href="./src/modules/week-chart/styles.css" />
     <link rel="stylesheet" href="./src/modules/attention-switch/styles.css" />
+    <link rel="stylesheet" href="./src/modules/ai-scheduler/styles.css" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233370ff'/%3E%3Cpath d='M8 12h16M8 22h9M11 7v4M21 7v4' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"
@@ -35,6 +36,7 @@
             <button type="button" data-view="day" aria-pressed="false">日</button>
           </div>
           <button type="button" class="pool-entry" data-pool-toggle aria-expanded="false" aria-controls="pool-panel">蓄水池</button>
+          <button type="button" class="ai-entry" data-ai-toggle aria-expanded="false" aria-controls="ai-scheduler-panel">AI 安排</button>
         </div>
       </header>
 
@@ -58,6 +60,7 @@
       <main class="surface" id="view-root" aria-live="polite"></main>
 
       <div class="mod-attention-switch-root" id="pool-panel" data-module-root="attention-switch" hidden></div>
+      <div class="mod-ai-scheduler-root" id="ai-scheduler-panel" data-module-root="ai-scheduler" hidden></div>
     </div>
 
     <script type="module" src="./src/app.js"></script>

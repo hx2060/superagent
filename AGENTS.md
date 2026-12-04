@@ -69,7 +69,7 @@ export function mount(context) {
 - 模块只依赖 `context` 和公开的纯函数（`src/calendar.js`、`src/tasks.js`）；不得 import 另一个模块的内部文件。
 - 模块不得直接修改全局状态或其它模块的 DOM；共享状态通过 `services` 或数据快照传递。
 - 模块样式必须命名空间化，禁止修改全局 `button`、`div` 等选择器。
-- `services` 由主干按模块提案逐步导出；当前已导出 `services.dailyTasks` 与 `services.inbox`。新模块需要共享能力时先提交最小接口提案，不能直接 `import` `src/app.js` 的内部符号。
+- `services` 由主干按模块提案逐步导出；当前已导出 `services.dailyTasks`、`services.inbox`、`services.pool` 与 `services.aiScheduler`。新模块需要共享能力时先提交最小接口提案，不能直接 `import` `src/app.js` 的内部符号。
 - 新视图 / 新模块在主干的注册点保持最小：视图槽位、`mount` / `destroy` 生命周期、必要的 `services` 导出与样式入口；注册改动需在 PR 中标注为“接口登记点”，并附接口文档更新。
 - 模块必须自测，并在本地按 1440 / 1024 / 768 / 390 宽度验证；证据只保留在 `local/evidence/`，不入仓库、不进 PR。
 
@@ -117,6 +117,7 @@ export function mount(context) {
 - **数据源**：`src/data.js` 的空白种子 + 可选 `local/schedule.json`；页面启动时读取本地内容，缺失则空白。接入真实后端时按 `docs/integration.md` 替换 DataSource；不在视图模块里直接 `fetch`。
 - **周视图**：`src/modules/week-chart/`；方块几何与排序在 `chart.js`，UI 在 `index.js`，只读 `services.inbox` 与 `context.data.events`。
 - **每日任务**：`src/modules/daily-tasks/`；日视图通过 `[data-module-root="daily-tasks"]` 接入，共享状态走 `services.dailyTasks`，dsh 输入见 `docs/schedule-api.md`。
+- **AI 任务桥接**：`src/modules/ai-scheduler/`；顶栏常驻「AI 安排」面板，机器人通过 `window.schedule.ai.setParser` 注册解析函数，预览确认后写 `services.inbox`；接口见 `docs/ai-scheduler.md`。
 - **新视图**：按模块契约新增；注册点改动需评审。
 - **任务状态持久化**：由数据源 / services 提供，不在 UI 模块内散落存储逻辑。当前由 `src/persistence.js` 的本机快照落地（localStorage，随原点隔离，刷新后恢复；`local/schedule.json` 变过时以文件为准、完成状态按 id 保留；不写回文件、不提交仓库）。
 - **清单 / 便签 CRUD**：已由 `src/modules/inbox` 提供（新增、修改、删除；界面更改写本机快照，刷新后保留）；清单任务可选时间并同步到日 / 周 / 月，也可带可选截止日期；跨设备 / 清理后的持久化由本地内容文件或后续数据源提供。

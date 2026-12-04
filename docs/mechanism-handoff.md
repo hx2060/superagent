@@ -1,6 +1,6 @@
 # 机制层交接（GitHub）
 
-版本：`0.6`
+版本：`0.10`
 适用范围：本仓库的 Issue / PR / 提交 / 文档 / 测试
 
 本文档说明**哪些内容写入 GitHub，哪些只保留在本地**，以及为什么。需求方的约定是：**GitHub 上的 PR 只提交机制层；具体的时间 / 任务安排不提交 GitHub；截图与视觉证据不写入仓库。** 如果后续需要改变这个分工，必须由需求方明确确认，并在 PR 中记录例外。
@@ -49,7 +49,7 @@ local/
 - 需要图片才能说明的视觉问题，在 PR 中描述现象与复现步骤，证据留在本地；不要把图片转成 base64 塞进文档。
 - 例外（例如需求方明确要求某张图进入仓库）必须先在 Issue / PR 中记录，得到确认后再做。
 
-## 5. 对接需要关注的变化（接口 0.6）
+## 5. 对接需要关注的变化（接口 0.10）
 
 后续模块 / 机器人 / 后端对接前，先读 `docs/interfaces.md` 第 6 节的迁移说明。要点：
 
@@ -61,6 +61,7 @@ local/
 6. **逾期回顾区**：周 / 月视图展示截止已过且未删除的任务（`taskReviewGroups`），分「逾期未完成 / 已完成」，保留至删除。
 7. 新增稳定选择器：`[data-inbox-section]`、`[data-all-day]`、`[data-inbox-task-add-allday]` / `[data-inbox-task-edit-allday]`、`[data-task-flag]`、`[data-week-chart-review]` / `[data-week-chart-review-row]`、`[data-review-group]`、`[data-month-review]` / `[data-review-item]`。
 8. **本机快照（0.9）**：任务状态 / 清单 / 便签 / 每日任务按日状态 / 蓄水池条目写 localStorage 并在刷新后恢复；`local/schedule.json` 变过时内容以文件为准、完成状态按 id 保留；快照不提交、不写回文件，接入后端后应让位给服务端数据。
+9. **AI 任务桥接（0.10）**：机器人通过 `window.schedule.ai.setParser` 注册解析函数；原始模糊内容不持久化，预览确认后才写 inbox。模型、认证与服务端端点由部署方负责，机制层不包含凭据或真实内容。
 
 ## 6. 本地 / 测试两个实例
 
