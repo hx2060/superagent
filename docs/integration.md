@@ -1,6 +1,6 @@
 # 日程 · 对接文档
 
-版本：`0.6`
+版本：`0.10`
 配套接口：`docs/interfaces.md`、`docs/schedule-api.md`、`docs/mechanism-handoff.md`
 
 本文档描述如何把「日程」接到真实数据源、如何新增模块，以及本地 / 公网预览的注意事项。当前实现是**零依赖静态页 + 空白种子 + 可选本地内容文件**，尚未接入后端；文中标注“建议”或“尚未实现”的部分属于后续对接契约，不是现有能力。具体日程内容不提交仓库，见 `docs/mechanism-handoff.md`。
@@ -18,7 +18,8 @@ npm start                 # 本地静态服务，默认 http://127.0.0.1:4173
 - 周视图由 `src/modules/week-chart/` 渲染任务 × 时间方块；它读取 `services.inbox` 的任务与 `data.events`。
 - 每日任务：日视图顶部由 `src/modules/daily-tasks/` 模块渲染；定义来自 `sampleDailyTasks` / 本地内容，按日完成状态由 `services.dailyTasks` 保存。dsh 运行时接口为 `window.schedule.dailyTasks`。
 - 目前没有后端持久化；页面内编辑不写回本地文件，改写浏览器本机快照（localStorage，随原点隔离，不提交仓库）；需要跨设备 / 清理后仍保留的内容由机器人 / 使用者写入 `local/schedule.json`。
-- 没有构建步骤、没有运行时依赖；唯一的运行时请求是同源读取本地内容文件。
+- AI 安排：`src/modules/ai-scheduler/` 提供常驻模糊输入 / 预览 / 确认面板；外部机器人通过 `window.schedule.ai.setParser` 注册解析函数，模块本身不发起网络请求，确认后写入 `services.inbox`。
+- 没有构建步骤、没有运行时依赖；内置页面唯一的运行时请求是同源读取本地内容文件，AI 解析请求由部署方注册的解析函数自行负责。
 
 URL 参数：
 
@@ -287,7 +288,27 @@ src/modules/attention-switch/
 
 录入三种形式：面板表单、`window.schedule.pool.add`、`local/schedule.json` 的 `pool` 键；修改 / 删除写本机快照，刷新后保留（文件变过时以文件为准），与其它模块一致。
 
-### 3.7 新模块接入演练（示例）
+### 3.7 已落地示例：`ai-scheduler`（AI 机器人任务桥接）
+
+```
+src/modules/ai-scheduler/
+  index.js        mount(context)：常驻模糊输入 / 预览编辑 / 确认面板
+  store.js        纯逻辑：解析上下文、严格校验、预览令牌、幂等提交与回滚
+  styles.css      .mod-ai-scheduler-* 样式
+  __tests__/      node:test
+  README.md       接口、不变量、错误码与注册点
+```
+
+主干接入点：
+
+- `index.html`：顶栏 `<button data-ai-toggle>`、`#view-root` 之后一行 `<div data-module-root="ai-scheduler" hidden>`、一行模块样式 `<link>`。
+- `src/app.js`：创建 `createAiSchedulerService({ inbox })`、常驻 mount、入口开合、`ai-scheduler:open-date` 导航、面板打开时屏蔽日历快捷键、`window.schedule.ai`。
+- `src/modules/inbox/store.js`：新增 `validateTaskInput` / `validateTask`，让 AI 预览与任务新增共享校验；既有写入行为不变。
+- `assets/styles.css`：顶栏 `.ai-entry` 与窄屏顶栏间距；面板样式全部在模块内。
+
+机器人接入：`window.schedule.ai.setParser(parser)` 注册异步函数，输入 `{ text, now, today, timeZone, maxTasks }`，输出 `{ tasks, clarifications? }`。页面不内置模型、凭据或网络端点；部署方负责机器人服务端与认证。完整示例见 `docs/ai-scheduler.md`。
+
+### 3.8 新模块接入演练（示例）
 
 以一个假设的 `example` 模块为例，完整接入路径如下，确认后续模块不需要改其它模块的内部实现。
 
@@ -368,6 +389,7 @@ exampleView = mountExample({
 - [ ] 三视图与任务状态交互回归通过。
 - [ ] 清单 / 便签新增、编辑、删除与定时任务时间表同步已检查。
 - [ ] 每日任务：手工添加、空输入、跨日重置、dsh API、刷新后状态保留已检查。
+- [ ] AI 安排：解析器注册、澄清阻塞、预览编辑、确认写入、幂等 / 回滚、刷新后保留已检查。
 - [ ] 1440 / 1024 / 768 / 390 无横向溢出、无 console error。
 - [ ] UI 改动在本地完成 Baseline / After 对比，证据留在 `local/evidence/`；PR 用文字说明，不贴图。
 - [ ] 未提交设计备选、临时预览或敏感信息。

@@ -158,6 +158,25 @@ export function normalizeTaskDue(value) {
   return toDateKey(parsed);
 }
 
+/**
+ * Validate and normalise a task payload without writing it. Other modules can
+ * use this through `services.inbox.validateTask` so previews and writes share
+ * exactly the same rules without importing this module's internals.
+ */
+export function validateTaskInput({ title, icon, date, start, duration, due } = {}) {
+  const titleText = normalizeTaskTitle(title);
+  const schedule = normalizeSchedule({ date, start, duration });
+  const dueDate = normalizeTaskDue(due);
+  assertDueNotBeforeDate(dueDate, schedule?.date);
+  const task = {
+    title: titleText,
+    icon: normalizeTaskIcon(icon),
+  };
+  if (schedule) Object.assign(task, schedule);
+  if (dueDate) task.due = dueDate;
+  return task;
+}
+
 export function normalizeNoteText(value) {
   const text = String(value ?? '').replace(/\r\n?/g, '\n').trim();
   if (!text) throw invalid('INBOX_NOTE_TEXT_INVALID', '便签内容不能为空');
@@ -281,19 +300,13 @@ export function createInboxStore({ tasks = [], notes = [], idFactory } = {}) {
   }
 
   function addTask({ id, title, icon, date, start, duration, due } = {}) {
-    const titleText = normalizeTaskTitle(title);
-    const schedule = normalizeSchedule({ date, start, duration });
-    const dueDate = normalizeTaskDue(due);
-    assertDueNotBeforeDate(dueDate, schedule?.date);
+    const validated = validateTaskInput({ title, icon, date, start, duration, due });
     const requestedId = typeof id === 'string' ? id.trim() : '';
     const task = {
       id: '',
-      title: titleText,
-      icon: normalizeTaskIcon(icon),
+      ...validated,
       status: 'todo',
     };
-    if (schedule) Object.assign(task, schedule);
-    if (dueDate) task.due = dueDate;
     if (requestedId) {
       if (taskItems.some((item) => item.id === requestedId)) {
         throw invalid('INBOX_TASK_DUPLICATE_ID', `任务 id 已存在：${requestedId}`);
@@ -471,6 +484,9 @@ export function createInboxStore({ tasks = [], notes = [], idFactory } = {}) {
   return {
     listTasks,
     listUnscheduledTasks,
+    validateTask(input) {
+      return validateTaskInput(input);
+    },
     addTask,
     updateTask,
     deleteTask,

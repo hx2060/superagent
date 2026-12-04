@@ -47,6 +47,7 @@ npm start
 - **便签**：按当天展示；支持新增、修改文本、删除；新增便签沿用黄 / 粉 / 蓝便签纸轮换。
 - **每日任务**：日视图顶部的重复任务条，每天重新出现；完成状态按日期分别记录，支持三态切换与当天进度。`＋ 添加` 提供日历内手工入口；dsh 可通过 `local/schedule.json` 或 `window.schedule.dailyTasks` 下发，详见 `docs/schedule-api.md`。
 - **蓄水池**：顶栏常驻入口，点击进面板；按三档学习状态（娱乐性学习 / 简单看过 / 理解学习）给出几个选项，用于空白 / 瓶颈时刻转移注意力。录入支持面板表单、`window.schedule.pool` 与本地 `pool` 键三种形式，也可从清单单向加入；详见 `docs/schedule-api.md`。
+- **AI 安排**：顶栏常驻入口；输入模糊内容，由外部机器人解析成可编辑任务预览，确认后写入日历。机器人通过 `window.schedule.ai.setParser` 接入，页面不内置模型或凭据；详见 `docs/ai-scheduler.md`。
 - **导航**：上一个 / 下一个时间段、回到今天、月 / 周 / 日切换。
 - **键盘**：`←` / `→` 翻页，`T` 回到今天，`M` / `W` / `D` 切换视图。
 - **可分享状态**：`?view=month|week|day&date=YYYY-MM-DD` 可直接打开指定视图与日期。
@@ -61,7 +62,7 @@ npm start
 npm test
 ```
 
-覆盖日期网格、周起始、月份翻页边界、标题格式化、时长格式化、事件分组、重叠布局、周图方块几何（单日 / 跨天 / 截止 / 裁剪）与逾期回顾分组、任务状态循环与完成进度统计、共享任务日期映射（taskWindow / taskDayEntry / taskReviewGroups / taskMonthAnchors / monthSpanBars 跨天长条的车道、裁剪与 overflow），以及清单 / 便签 store 的增删改、可选 id、时间字段与截止日期校验、全天任务、收集区、时间表事件派生、便签按天过滤与颜色轮换；每日任务 store 覆盖输入校验、按日状态隔离、三态循环、进度、订阅、按日状态快照回灌与错误码；本机快照覆盖指纹、清洗、三种恢复路径与「刷新模拟」 round-trip；本地内容读取覆盖缺失 / 非法 / 回退行为。
+覆盖日期网格、周起始、月份翻页边界、标题格式化、时长格式化、事件分组、重叠布局、周图方块几何（单日 / 跨天 / 截止 / 裁剪）与逾期回顾分组、任务状态循环与完成进度统计、共享任务日期映射（taskWindow / taskDayEntry / taskReviewGroups / taskMonthAnchors / monthSpanBars 跨天长条的车道、裁剪与 overflow），以及清单 / 便签 store 的增删改、可选 id、时间字段与截止日期校验、全天任务、收集区、时间表事件派生、便签按天过滤与颜色轮换；每日任务 store 覆盖输入校验、按日状态隔离、三态循环、进度、订阅、按日状态快照回灌与错误码；本机快照覆盖指纹、清洗、三种恢复路径与「刷新模拟」 round-trip；AI 桥接覆盖解析契约、严格类型、澄清阻塞、稳定 key、并发失效、幂等提交与回滚；本地内容读取覆盖缺失 / 非法 / 回退行为。
 
 ## 目录
 
@@ -80,6 +81,8 @@ src/modules/daily-tasks/
 src/modules/inbox/   清单 / 便签编辑模块（store、面板、样式、单测）
 src/modules/attention-switch/
                     蓄水池模块（store / 常驻面板 / 单测 / README）
+src/modules/ai-scheduler/
+                     AI 机器人桥接模块（解析契约 / 预览确认 / 幂等写入 / 单测）
 src/modules/         功能模块目录（契约见 docs）
 docs/                接口、对接、添加接口、更新说明与机制层交接文档
 local/               本地内容（不提交；截图证据也放这里）
@@ -94,6 +97,7 @@ scripts/serve.mjs    零依赖本地静态服务器
 - 接口说明：`docs/interfaces.md`
 - 对接文档：`docs/integration.md`
 - 机器人添加日程：`docs/schedule-api.md`
+- AI 机器人任务桥接：`docs/ai-scheduler.md`
 - 更新说明（版本变更记录）：`docs/release-notes.md`
 - 机制层 / 本地内容边界：`docs/mechanism-handoff.md`
 - 本地内容交接：`local/本地内容交接.md`（不提交）

@@ -35,6 +35,7 @@ export {
   normalizeNoteText,
   normalizeTaskDue,
   normalizeTaskTitle,
+  validateTaskInput,
 } from './store.js';
 
 const STATUS_CYCLE_HINT = '待完成 → 部分完成 → 完成';

@@ -1,6 +1,6 @@
 # 日程添加接口文档
 
-版本：`0.7`
+版本：`0.10`
 配套文档：`docs/interfaces.md`（稳定契约）、`docs/integration.md`（对接）、`docs/mechanism-handoff.md`（机制层 / 本地内容边界）
 
 本文档面向**机器人 / 自动化**：说明如何把一条日程添加进「日程」，以及添加后如何出现在清单、日视图、周图和月视图。具体任务内容属于本地内容层，**不要提交到 GitHub**。
@@ -10,7 +10,7 @@
 | 通道 | 入口 | 作用域 | 适用场景 |
 | --- | --- | --- | --- |
 | 页面手工 | 日视图「清单」→ `＋` → 填写标题 / 开始 / 持续 | 本机快照（刷新后保留） | 使用者手工补一条 |
-| 运行时 API | `window.schedule.tasks.*` / `window.schedule.dailyTasks.*` / `window.schedule.pool.*` | 本机快照（刷新后保留） | 机器人 / 自动化在已打开的页面里添加、改状态、删除 |
+| 运行时 API | `window.schedule.tasks.*` / `window.schedule.dailyTasks.*` / `window.schedule.pool.*` / `window.schedule.ai.*` | 本机快照（刷新后保留） | 机器人 / 自动化在已打开的页面里添加、改状态、删除；AI 桥接先预览再确认 |
 | 本地内容文件 | `local/schedule.json`，页面加载时读取 | 持久（刷新后仍在，跨设备） | 机器人把具体安排写成本地内容，不提交 GitHub |
 
 推荐流程：**机制与接口在 GitHub；具体内容写 `local/schedule.json`；刷新页面验证。** 运行时 API 与页面手工写入浏览器本机快照（localStorage，刷新后保留，`local/schedule.json` 变过时以文件为准、完成状态按 id 保留）；两者都不会写回本地文件，需要跨设备保留时仍写 `local/schedule.json`。
@@ -72,7 +72,7 @@ interface DailyTask {
 
 ## 3. 运行时 API
 
-`window.schedule` 是只读命名空间，`version` 当前为 `0.6`。
+`window.schedule` 是只读命名空间，`version` 当前为 `0.10`。
 
 ### 3.1 `window.schedule.tasks`
 
@@ -178,6 +178,29 @@ window.schedule.pool.remove('pool-01');
 | `INBOX_TASK_STATUS_INVALID` | 状态不是 `todo / partial / done` |
 | `DAILY_TASK_INVALID` / `DAILY_TASK_DUPLICATE_ID` / `DAILY_TASK_NOT_FOUND` / `DAILY_TASK_STATUS_INVALID` / `DAILY_TASK_DATE_INVALID` | 每日任务对应错误 |
 | `POOL_TITLE_INVALID` / `POOL_URL_INVALID` / `POOL_SOURCE_INVALID` / `POOL_TIER_INVALID` / `POOL_NOTE_INVALID` / `POOL_DUPLICATE_ID` / `POOL_NOT_FOUND` | 蓄水池条目对应错误（标题 / 链接 / 来源 / 档位 / 备注 / 重复 id / id 不存在） |
+
+### 3.5 `window.schedule.ai`（AI 机器人桥接）
+
+机器人注册解析器后，使用者可在顶栏「AI 安排」中输入模糊内容；页面预览、编辑并确认，再通过现有 `tasks` 链路写入日历。
+
+```js
+window.schedule.ai.setParser(async ({ text, now, today, timeZone, maxTasks }) => {
+  // 部署方实现：调用自己的机器人 / 模型服务，返回 AiParserResult
+  return {
+    tasks: [{ title: '示例任务', date: '2026-12-09', start: '15:00', duration: 60 }],
+  };
+});
+
+const preview = await window.schedule.ai.preview({ text: '下周三下午三点整理周报一小时' });
+// 预览可编辑；存在 clarifications 时不能提交
+const result = window.schedule.ai.commit(preview);
+// { tasks, added, existing }
+
+window.schedule.ai.status();
+window.schedule.ai.clearParser();
+```
+
+解析输入为 `{ text, now, today, timeZone, maxTasks }`；输出为 `{ tasks: AiTaskDraft[], clarifications?: string[] }`。任务字段沿用第 2 节 Task 契约，解析结果严格校验。只有最新预览可提交，重复提交幂等；写入失败会回滚本次新增。完整契约、澄清与安全边界见 `docs/ai-scheduler.md`。
 
 ## 4. 本地内容文件（持久）
 
@@ -291,7 +314,7 @@ $EDITOR local/schedule.json
 
 ## 7. 版本与兼容
 
-- 当前接口版本 `0.9`；本版本新增：本机快照持久化（界面更改写 localStorage、刷新后恢复，`local/schedule.json` 变过时以文件为准、完成状态按 id 保留；不影响机器人写文件的既有流程）；0.8 的月视图跨天长条不改变机器人接口；更早新增：蓄水池（`window.schedule.pool.add / list / remove`、本地内容可选 `pool` 键、三档学习状态与多档归档）、全天任务（只传 `date`）、当日计划 / 收集区分区与日进度口径、周 / 月逾期回顾区、`due` 不得早于 `date` 的写入校验；`updateTask` 清空时间从「解绑日期」改为「变为全天任务」（解绑需显式 `date: ''`）。
+- 当前接口版本 `0.10`；本版本新增：AI 机器人任务桥接（`window.schedule.ai.setParser / clearParser / status / preview / commit / validateTask`、顶栏「AI 安排」预览确认面板、稳定预览 key、幂等提交与回滚）；0.9 新增：本机快照持久化（界面更改写 localStorage、刷新后恢复，`local/schedule.json` 变过时以文件为准、完成状态按 id 保留；不影响机器人写文件的既有流程）；0.8 的月视图跨天长条不改变机器人接口；更早新增：蓄水池（`window.schedule.pool.add / list / remove`、本地内容可选 `pool` 键、三档学习状态与多档归档）、全天任务（只传 `date`）、当日计划 / 收集区分区与日进度口径、周 / 月逾期回顾区、`due` 不得早于 `date` 的写入校验；`updateTask` 清空时间从「解绑日期」改为「变为全天任务」（解绑需显式 `date: ''`）。
 - 新增字段保持可选；已发布字段与方法不删除、不改语义。
 - 破坏性变更需升级版本，并同步 `docs/interfaces.md` 与 `docs/integration.md`。
 - 本文件的示例内容均为中性占位；真实任务 / 时间 / 便签不写入仓库。

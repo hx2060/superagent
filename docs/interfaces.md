@@ -1,6 +1,6 @@
 # 日程 · 接口说明
 
-版本：`0.9`（PR #3 主干基线 + 每日任务 + 清单 / 便签编辑 + 周图任务 × 时间方块 + 月 / 周 / 日任务统一 + 本地内容与添加接口 + 当日计划 / 收集区分区 + 逾期回顾区 + 全天任务 + 蓄水池（attention-switch）多档选项池 + 月视图跨天长条 + 本机快照持久化）
+版本：`0.10`（PR #3 主干基线 + 每日任务 + 清单 / 便签编辑 + 周图任务 × 时间方块 + 月 / 周 / 日任务统一 + 本地内容与添加接口 + 当日计划 / 收集区分区 + 逾期回顾区 + 全天任务 + 蓄水池（attention-switch）多档选项池 + 月视图跨天长条 + 本机快照持久化 + AI 机器人任务安排桥接）
 适用范围：当前静态实现、后续模块与后端对接
 
 本文档说明「日程」当前**已经实现**的模块接口、数据契约与 DOM 契约，以及预留的扩展接口。接口变更必须同步修改本文档，并按 `AGENTS.md` 的规则评审。
@@ -20,11 +20,13 @@ src/modules/week-chart/
                    周视图任务 × 时间方块模块：纯几何、渲染、状态切换、测试
 src/modules/attention-switch/
                    蓄水池模块：store、常驻面板 UI（三档选项 / 录入 / 从清单加入）、模块测试
+src/modules/ai-scheduler/
+                    AI 机器人桥接模块：解析契约、预览编辑、确认写入、幂等与回滚、模块测试
 index.html         页面骨架、工具栏与模块样式入口
 assets/styles.css  全局与视图样式
 ```
 
-当前没有构建步骤和运行时依赖；`app.js` 是唯一入口，负责读取 URL、维护 `state`、渲染视图与处理交互。页面启动时先尝试读取可选的本地内容文件 `local/schedule.json`（不提交仓库），缺失时使用 `src/data.js` 的空白种子，再由 `src/persistence.js` 的本机快照把上次会话的状态接回种子之上（规则见 5.4）。日视图挂载 `daily-tasks` 与 `inbox` 模块，周视图挂载 `week-chart` 模块；三者分别通过 `services.dailyTasks` / `services.inbox` 共享状态。`attention-switch` 的根节点在页面骨架中常驻（`#view-root` 之外），只挂载一次，通过 `services.pool` 共享状态。
+当前没有构建步骤和运行时依赖；`app.js` 是唯一入口，负责读取 URL、维护 `state`、渲染视图与处理交互。页面启动时先尝试读取可选的本地内容文件 `local/schedule.json`（不提交仓库），缺失时使用 `src/data.js` 的空白种子，再由 `src/persistence.js` 的本机快照把上次会话的状态接回种子之上（规则见 5.4）。日视图挂载 `daily-tasks` 与 `inbox` 模块，周视图挂载 `week-chart` 模块；三者分别通过 `services.dailyTasks` / `services.inbox` 共享状态。`attention-switch` 与 `ai-scheduler` 的根节点在页面骨架中常驻（`#view-root` 之外），只挂载一次，分别通过 `services.pool` / `services.aiScheduler` 共享状态；AI 桥接最终仍写入 `services.inbox`。
 
 ### 1.1 接口分层与兼容原则
 
@@ -32,7 +34,7 @@ assets/styles.css  全局与视图样式
 
 - 数据契约：`CalendarEvent`、`StickyNote`、`Task`、`DailyTask` 及枚举；
 - 模块契约：`mount(context)` 的 `context` 形状、返回的 `destroy()` / 可选 `update()`；
-- 共享服务：`services.dailyTasks`、`services.inbox` 的方法与错误码；
+- 共享服务：`services.dailyTasks`、`services.inbox`、`services.pool`、`services.aiScheduler` 的方法与错误码；
 - DOM 契约：本文件 4.2 列出的稳定选择器；
 - URL 参数与 `window.schedule` 的已发布方法。
 
@@ -117,7 +119,31 @@ interface PoolItem {
 }
 // 蓄水池（attention-switch 模块）是独立实体，与 Task / DailyTask 并列：
 // 不绑定日期、不进时间表 / 周图 / 月视图，也不与清单任务同步状态。
+
+interface AiTaskDraft {
+  title: string;       // 1–80 code point，纯文本
+  icon?: string;       // emoji 字符串，最多 8 code point，缺省 📝
+  date?: string;       // YYYY-MM-DD；只填日期 = 全天任务
+  start?: string;      // HH:mm，07:00–20:59；与 duration 成对
+  duration?: number;   // 5–720 的整数；结束不得晚于 21:00
+  due?: string;        // YYYY-MM-DD，且不得早于 date
+}
+
+interface AiParserRequest {
+  text: string;        // 1–2000 code point
+  now: string;         // ISO 时间戳（UTC 表示）
+  today: string;       // 与 timeZone 一致的 YYYY-MM-DD
+  timeZone: string;    // IANA 时区
+  maxTasks: number;    // 20
+}
+
+interface AiParserResult {
+  tasks: AiTaskDraft[];
+  clarifications?: string[];
+}
 ```
+
+AI 桥接的解析结果沿用 Task 的全部业务约束；`services.inbox.validateTask` 是预览与写入共享的纯校验入口。只要预览存在澄清问题，提交即被拒绝；澄清状态由服务端内存记录，不信任调用方修改后的预览副本。
 
 新增任务时 `status = todo`，`icon` 缺省为 `📝`；时间字段可同时缺省；只要填写其一，就必须同时填写 `start` 和 `duration`，并带合法 `date`；`due` 可独立缺省，填写时必须是合法日期。新增便签时 `tone` 按当天已有便签数量在 `yellow → pink → blue` 间轮换，`tilt` 同步轮换。
 
@@ -217,12 +243,14 @@ interface PoolItem {
 | `DEFAULT_TASK_ICON` | `📝` |
 | `NOTE_TONES` / `NOTE_TILTS` | 便签颜色与倾斜轮换表 |
 | `normalizeTaskTitle` / `normalizeTaskDue` / `normalizeNoteText` | 去空白并校验，非法时抛出带 `code` 的 `Error` |
+| `validateTaskInput(input)` | 不写入地校验并规范化 Task 输入；`addTask` 与 AI 桥接预览共用 |
 
 store 方法：
 
 | 方法 | 说明 |
 | --- | --- |
 | `listTasks()` | 带当前状态的任务副本，按加入顺序；定时任务带派生 `end` |
+| `validateTask(input)` | 委托 `validateTaskInput`，返回规范化任务字段，不修改 store |
 | `listUnscheduledTasks()` | 收集区任务副本：无 `date` 且无 `due` |
 | `addTask({ id?, title, icon?, date?, start?, duration?, due? })` / `updateTask(id, { title?, icon?, date?, start?, duration?, due? })` / `deleteTask(id)` | 任务增改删；`id` 可显式指定（须唯一），否则自动生成；`date` 不带时间 = 全天任务；清空时间保留 `date` = 变全天；`date: ''` = 回到收集区；`due` 传空即清除截止日期；`due` 早于 `date` 抛 `INBOX_TASK_DUE_INVALID` |
 | `taskStatus(id)` / `setTaskStatus(id, status)` / `cycleTaskStatus(id)` | 三态读取、设置、循环 |
@@ -280,6 +308,20 @@ store 方法：
 
 store 方法：`addItem` / `updateItem` / `deleteItem` / `listItems` / `listByTier(tier)` / `optionsFor(tier, count?)` / `markUsed(id)` / `subscribe(listener)`。`optionsFor` 的排序为会话内未取用过优先、同级按加入时间倒序（暂定规则，留空间供后续调整）。`markUsed` 只写会话内标记、不产生历史。错误码：`POOL_TITLE_INVALID` / `POOL_URL_INVALID` / `POOL_SOURCE_INVALID` / `POOL_TIER_INVALID` / `POOL_NOTE_INVALID` / `POOL_DUPLICATE_ID` / `POOL_NOT_FOUND`。
 
+### 3.7 `src/modules/ai-scheduler/store.js`
+
+AI 机器人桥接的纯逻辑（无 DOM、无网络）。模块入口 `index.js` 重新导出常量与 `createAiSchedulerService`。
+
+| 导出 | 说明 |
+| --- | --- |
+| `AI_TEXT_MAX_LENGTH` / `AI_MAX_TASKS` / `AI_MAX_CLARIFICATIONS` / `AI_DEFAULT_TIMEOUT_MS` | 2000 / 20 / 10 / 15000 |
+| `AI_ERROR_CODES` | 桥接稳定错误码集合 |
+| `createAiSchedulerService({ inbox, createId?, now?, timeZone?, timeoutMs? })` | 创建桥接服务；`now` / `timeZone` 由宿主注入，默认浏览器当前时间与时区 |
+
+服务方法：`setParser(parser)` / `clearParser()` / `status()` / `preview({ text })` / `commit(preview)` / `validateTask(input)`。`preview` 异步返回最新预览；`commit` 同步返回 `{ tasks, added, existing }`。预览使用稳定 `key` 生成任务 id，同一预览重复提交幂等；新预览、并发旧请求、解析器变更、伪造 id / key 都会使旧预览失效。批量写入失败会按 id 对账回滚，`rollbackFailed: true` 表示部分新增未能撤回。
+
+错误码：`AI_INPUT_INVALID`、`AI_PARSER_NOT_CONFIGURED`、`AI_PARSER_INVALID`、`AI_PARSER_FAILED`、`AI_PARSER_TIMEOUT`、`AI_RESULT_INVALID`、`AI_TASK_INVALID`、`AI_CLARIFICATION_REQUIRED`、`AI_PREVIEW_INVALID`、`AI_PREVIEW_STALE`、`AI_TASK_CONFLICT`、`AI_COMMIT_FAILED`。
+
 ## 4. 页面与 DOM 契约
 
 ### 4.1 URL
@@ -335,6 +377,12 @@ store 方法：`addItem` / `updateItem` / `deleteItem` / `listItems` / `listByTi
 | `[data-review-group="overdue" \| "completed"]` | 回顾区内的「逾期未完成 / 已完成」分组（周图与月视图通用） |
 | `[data-week-chart-progress]` | 本周 `done / total 完成` 文本（只统计本周可见行，不含回顾区） |
 | `[data-week-chart-live]` | 周图状态播报区域 |
+| `[data-ai-toggle]` | 顶栏常驻「AI 安排」入口按钮；`aria-expanded` 表示面板开合 |
+| `[data-module-root="ai-scheduler"]` | AI 安排面板根（页面级、常驻＋ `hidden` 控制可见性） |
+| `[data-ai-form]` / `[data-ai-text]` | 模糊内容表单与文本框 |
+| `[data-ai-task-index]` / `[data-ai-field]` | 预览任务卡片与可编辑字段 |
+| `[data-ai-remove-task]` / `[data-ai-cancel-preview]` | 移除预览任务 / 取消整份预览 |
+| `[data-ai-commit]` / `[data-ai-view]` | 确认写入 / 查看已写入安排 |
 | `[data-pool-toggle]` | 顶栏常驻「蓄水池」入口按钮；`aria-expanded` 表示面板开合 |
 | `[data-module-root="attention-switch"]` | 蓄水池面板根（页面级、常驻＋ `hidden` 控制可见性） |
 | `[data-attention-switch-tier]` | 三档学习状态切换（值为 `leisure\|browse\|deep`），`aria-pressed` 表示当前档 |
@@ -395,11 +443,21 @@ store 方法：`addItem` / `updateItem` / `deleteItem` / `listItems` / `listByTi
 - 面板打开时，方向键 / `T` / `M` / `W` / `D` 不驱动日历导航。
 - 校验失败时表单保持打开，错误信息 `role="alert"`，标题框获焦点。
 
+### 4.7 AI 安排 UI 契约
+
+- 入口常驻顶栏，任何视图可用；面板为页面级模态层 `role="dialog"`，只挂载一次。
+- 输入模糊内容后调用 `services.aiScheduler.preview({ text })`；解析中禁用提交。
+- 预览任务可编辑标题 / 日期 / 开始 / 持续 / 截止，也可移除；修改原文后旧预览立即失效并清屏。
+- 存在澄清问题时展示 `role="alert"` 问题列表并禁用提交；补充原文后重新整理。
+- 确认前不写入；确认后通过 `services.inbox.addTask` 批量写入，并沿用本机快照持久化。
+- 「查看安排」打开第一项日期（未排期则今天）；`Escape` 先取消预览再关面板；面板打开时屏蔽日历导航键。
+- 原始模糊内容不进入预览对象、不持久化，提交成功后清空。
+
 ## 5. 扩展接口
 
 ### 5.1 模块契约
 
-视图模块统一导出 `mount(context)`；模块只能操作 `context.root` 内部，通过 `context.services` 读写共享状态。当前日视图挂载 `daily-tasks` / `inbox`，周视图挂载 `week-chart`。
+视图模块统一导出 `mount(context)`；模块只能操作 `context.root` 内部，通过 `context.services` 读写共享状态。当前日视图挂载 `daily-tasks` / `inbox`，周视图挂载 `week-chart`；`attention-switch` 与 `ai-scheduler` 为页面级常驻模块。
 
 ```ts
 type ViewKind = 'month' | 'week' | 'day';
@@ -439,12 +497,14 @@ interface ScheduleModule<Data, Services> {
 | `inbox` | 日视图 `<aside class="day-sidebar" data-module-root="inbox"></aside>` | `services.inbox` | `data.notes` / `data.tasks` | `inbox/styles.css` |
 | `week-chart` | 周视图 `<div class="mod-week-chart-root" data-module-root="week-chart"></div>` | `services.inbox` | `data.events` / `data.tasks` | `week-chart/styles.css` |
 | `attention-switch` | 页面级 `<div id="pool-panel" data-module-root="attention-switch" hidden></div>`（常驻，只挂载一次） | `services.pool`（只读 `services.inbox`） | `data.pool` | `attention-switch/styles.css` |
+| `ai-scheduler` | 页面级 `<div id="ai-scheduler-panel" data-module-root="ai-scheduler" hidden></div>`（常驻，只挂载一次） | `services.aiScheduler`（写 `services.inbox`） | 无日期快照 | `ai-scheduler/styles.css` |
 
 `InboxService`（`services.inbox`，与 3.3 方法一致）：
 
 ```ts
 interface InboxService {
   listTasks(): Task[];
+  validateTask(input: { id?: string; title: string; icon?: string; date?: string; start?: string; duration?: number; due?: string }): { title: string; icon: string; date?: string; start?: string; duration?: number; due?: string };
   listUnscheduledTasks(): Task[];
   addTask(input: { id?: string; title: string; icon?: string; date?: string; start?: string; duration?: number; due?: string }): Task;
   updateTask(id: string, input: { title?: string; icon?: string; date?: string; start?: string; duration?: number; due?: string }): Task;
@@ -493,7 +553,30 @@ interface PoolService {
 }
 ```
 
-服务错误约定：同步方法非法输入时抛出带 `code` 的 `Error`；成功变更后同步通知 `subscribe` 监听器；返回值是数据副本，调用方不得持有并修改 store 内部对象。`services.inbox.subscribe` 的回调没有参数；`services.dailyTasks.subscribe` 的回调接收一个 `change` 对象（当前实现用于通知变更，订阅方不应依赖未写入契约的字段）。
+`AiSchedulerService`（`services.aiScheduler`，与 3.7 方法一致）：
+
+```ts
+interface AiSchedulerService {
+  setParser(parser: (request: AiParserRequest) => AiParserResult | Promise<AiParserResult>): { configured: true };
+  clearParser(): { configured: false };
+  status(): { configured: boolean };
+  preview(input: { text: string }): Promise<AiPreview>;
+  commit(preview: AiPreview): { tasks: Task[]; added: number; existing: number };
+  validateTask(input: object): object;
+}
+
+interface AiPreview {
+  id: string;
+  parserGeneration: number;
+  createdAt: string;
+  today: string;
+  timeZone: string;
+  tasks: Array<AiTaskDraft & { key: string }>;
+  clarifications: string[];
+}
+```
+
+服务错误约定：同步方法非法输入时抛出带 `code` 的 `Error`；成功变更后同步通知 `subscribe` 监听器；返回值是数据副本，调用方不得持有并修改 store 内部对象。`services.inbox.subscribe` 的回调没有参数；`services.dailyTasks.subscribe` 的回调接收一个 `change` 对象（当前实现用于通知变更，订阅方不应依赖未写入契约的字段）。AI 桥接的异步错误同样带 `code`；`preview` 不写入，`commit` 同步写入。
 
 #### 5.1.1 新增一个视图模块
 
@@ -563,7 +646,7 @@ interface CalendarDataSource {
 
 ### 5.3 dsh 输入接口
 
-`app.js` 暴露只读命名空间 `window.schedule`（`version: '0.9'`），包含任务、每日任务与蓄水池三个运行时接口：
+`app.js` 暴露只读命名空间 `window.schedule`（`version: '0.10'`），包含任务、每日任务、蓄水池与 AI 桥接四个运行时接口：
 
 ```js
 // 任务：清单 / 日 / 周 / 月共用
@@ -606,6 +689,16 @@ window.schedule.pool.add({
 window.schedule.pool.list();
 // [{ id, title, url, source, tiers, note, createdAt }, ...]
 window.schedule.pool.remove('pool-01');
+
+// AI 桥接：机器人注册解析器，页面预览并确认后写入 inbox
+window.schedule.ai.setParser(async ({ text, now, today, timeZone, maxTasks }) => {
+  // 部署方实现：调用自己的机器人 / 模型服务并返回 AiParserResult
+  return { tasks: [{ title: '示例任务', date: '2026-12-09', start: '15:00', duration: 60 }] };
+});
+const preview = await window.schedule.ai.preview({ text: '下周整理周报' });
+window.schedule.ai.commit(preview); // 只能提交最新预览；存在 clarifications 时会被拒绝
+window.schedule.ai.status();
+window.schedule.ai.clearParser();
 ```
 
 - `tasks.*` 等价于 `services.inbox` 的对应方法；`dailyTasks.*` 等价于 `services.dailyTasks` 的对应方法；返回值都是数据副本。
@@ -632,8 +725,9 @@ window.schedule.pool.remove('pool-01');
 
 用户可见的版本变化另见 `docs/release-notes.md`（0.9 起）；本节记录接口契约的增量明细。
 
-- 当前接口版本 `0.9`；0.2 增量加入 `DailyTask`、`DailyTasksService`、`window.schedule.dailyTasks` 与每日任务 DOM；0.3 增量加入清单 / 便签 CRUD、任务可选时间字段与日视图时间表派生事件；0.4 增量加入任务可选 `due` 截止日期与行内展示；0.5 增量加入周图模块、月 / 周 / 日任务统一、任务可选 `id`、`window.schedule.tasks`、本地内容文件与机制层交接约定；0.6 增量加入「当日计划 / 收集区」分区与日进度口径、周 / 月逾期回顾区、全天任务（`date` 不带时间）、`due ≥ date` 写入校验、共享任务日期映射（`taskWindow` / `taskDayEntry` / `taskReviewGroups`）与 `listUnscheduledTasks()`；0.7 增量加入蓄水池（`PoolItem` / `PoolService` / `window.schedule.pool`、顶栏常驻入口与面板选择器、本地内容可选 `pool` 键）；0.8 增量加入月视图跨天长条（`monthSpanBars` 纯函数、`[data-month-span-bar]` 选择器，跨天任务从「首尾两个 chip」改为「一条按周行裁剪的长条」；长条与日格同网格显式占位、周行高度 `minmax(72px, auto)` 按内容动态延伸并在放不下时内部滚动，chip 与「+N 项」始终完整）；0.9 增量加入本机快照持久化（`src/persistence.js`、`createDailyTaskStore` 的 `statuses` 选项与 `listStatuses()`、界面编辑刷新后保留，规则见 5.4）。已发布字段与稳定选择器保持不变。
+- 当前接口版本 `0.10`；0.10 增量加入 AI 机器人任务桥接（`AiTaskDraft` / `AiParserRequest` / `AiParserResult`、`AiSchedulerService`、`window.schedule.ai`、`services.inbox.validateTask`、`ai-scheduler` 常驻面板与选择器、稳定预览 key / 幂等提交 / 回滚）；0.9 增量加入本机快照持久化（`src/persistence.js`、`createDailyTaskStore` 的 `statuses` 选项与 `listStatuses()`、界面编辑刷新后保留，规则见 5.4）；0.2 增量加入 `DailyTask`、`DailyTasksService`、`window.schedule.dailyTasks` 与每日任务 DOM；0.3 增量加入清单 / 便签 CRUD、任务可选时间字段与日视图时间表派生事件；0.4 增量加入任务可选 `due` 截止日期与行内展示；0.5 增量加入周图模块、月 / 周 / 日任务统一、任务可选 `id`、`window.schedule.tasks`、本地内容文件与机制层交接约定；0.6 增量加入「当日计划 / 收集区」分区与日进度口径、周 / 月逾期回顾区、全天任务（`date` 不带时间）、`due ≥ date` 写入校验、共享任务日期映射（`taskWindow` / `taskDayEntry` / `taskReviewGroups`）与 `listUnscheduledTasks()`；0.7 增量加入蓄水池（`PoolItem` / `PoolService` / `window.schedule.pool`、顶栏常驻入口与面板选择器、本地内容可选 `pool` 键）；0.8 增量加入月视图跨天长条（`monthSpanBars` 纯函数、`[data-month-span-bar]` 选择器，跨天任务从「首尾两个 chip」改为「一条按周行裁剪的长条」；长条与日格同网格显式占位、周行高度 `minmax(72px, auto)` 按内容动态延伸并在放不下时内部滚动，chip 与「+N 项」始终完整）。已发布字段与稳定选择器保持不变。
 - 0.9 的行为变化（需在 PR / 迁移说明中告知）：① 任务状态、清单 / 便签增删改、每日任务按日状态与蓄水池条目不再「刷新即回退」，改为写浏览器本机快照并在刷新后恢复；② `local/schedule.json` 变化时内容以文件为准，完成状态按 id 保留；③ 本机快照按原点隔离，换端口 / 域名 / 浏览器相当于新实例。
+- 0.10 的行为变化：新增 `window.schedule.ai` 与顶栏「AI 安排」面板；`services.inbox` 新增只读校验方法 `validateTask`，既有任务新增 / 修改语义不变。AI 预览只有确认后写入，原始模糊内容不持久化。
 - 0.6 的行为变化（需在 PR / 迁移说明中告知）：① 日视图「清单」不再展示全部任务，只展示当日计划 + 收集区；② `updateTask` 清空 `start` / `duration` 从「解绑日期」变为「变为全天任务」，解绑需显式 `date: ''`；③ `addTask({ date })` 不再静默忽略日期，而是创建全天任务；④ `due` 早于 `date` 的写入抛 `INBOX_TASK_DUE_INVALID`。
 - 新增字段必须可选，渲染层对未知可选字段保持忽略。
 - 颜色 / 图标 / 状态枚举新增时，需要同时补样式与回退；删除或重命名属于 breaking change。
