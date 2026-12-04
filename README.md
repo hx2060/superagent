@@ -90,6 +90,7 @@ scripts/serve.mjs    零依赖本地静态服务器
 
 ## 接口与规则
 
+- 当前功能与设计清单：`docs/feature-inventory.md`
 - 接口说明：`docs/interfaces.md`
 - 对接文档：`docs/integration.md`
 - 机器人添加日程：`docs/schedule-api.md`
